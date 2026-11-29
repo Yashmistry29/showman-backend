@@ -144,6 +144,21 @@ npm start
 The `npm test` script currently starts the server with `nodemon`; it does not
 run an automated test suite.
 
+## Test database seed data
+
+Set `TESTSERVER` in `.env` to the MongoDB URI for a dedicated test database
+(for example, `mongodb://127.0.0.1:27017/showman_test`), then run:
+
+```sh
+npm run seed:test
+```
+
+The command inserts sample customer, job, employee, price, and user records.
+It uses only `TESTSERVER`, refuses to run when that URI matches
+`MAINSERVER` or `BACKUPSERVER`, and leaves existing records unchanged. The
+sample login is `test-user` / `test-only-password`; do not use it outside a
+test database.
+
 ## Security notes
 
 JWT authentication is not currently implemented, and the data routes do not
