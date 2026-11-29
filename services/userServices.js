@@ -1,39 +1,59 @@
 const bcrypt = require('bcryptjs');
+const crypto = require('crypto');
 const user = require('../models/userModel');
+const refreshSession = require('../models/refreshSessionModel');
 
 const BCRYPT_ROUNDS = 12;
+const REFRESH_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+const hashRefreshToken = (token) =>
+  crypto.createHash('sha256').update(token).digest('hex');
+
+const isRefreshToken = (token) =>
+  typeof token === 'string' && /^[a-f0-9]{128}$/i.test(token);
 
 exports.Login = async (body) => {
-    try {
-      if (!body || typeof body.username !== 'string' || typeof body.password !== 'string') {
-        return { success: false, message: 'Username and password are required' };
-      }
-
-      const resp = await user.findOne({ username: body.username });
-
-      if (resp != null) {
-        const validPassword = await bcrypt.compare(body.password, resp.password);
-        if (!validPassword) {
-          return { success: false, message: 'Invalid Username or password.' };
-        }
-
-        return { success: true, message: 'Login Successful' };
-      } else {
-        return {
-          success: false,
-          message: 'User not found'
-        };
-      }
-    } catch(err) {
-      return { success: false, message: err.message };
-    }
+  if (
+    !body ||
+    typeof body.username !== 'string' ||
+    !body.username.trim() ||
+    typeof body.password !== 'string' ||
+    !body.password
+  ) {
+    return { success: false, statusCode: 400, message: 'Username and password are required' };
   }
 
+  const account = await user.findOne({ username: body.username });
+
+  if (!account || !(await bcrypt.compare(body.password, account.password))) {
+    return { success: false, statusCode: 401, message: "Invalid username or password" };
+  }
+
+  return { success: true, message: 'Login Successful', userId: account._id.toString() };
+};
 
 exports.Signup = async (body) => {
     try {
+      if (
+        !body ||
+        typeof body.username !== 'string' ||
+        !body.username.trim() ||
+        typeof body.email !== 'string' ||
+        !body.email.trim() ||
+        typeof body.password !== 'string' ||
+        !body.password ||
+        typeof body.confirmPassword !== 'string' ||
+        !body.confirmPassword
+      ) {
+        return {
+          success: false,
+          statusCode: 400,
+          message: 'Username, email, password, and confirmation are required',
+        };
+      }
+
       if (body.password !== body.confirmPassword) {
-        return { success: false, message: 'Passwords do not match' };
+        return { success: false, statusCode: 400, message: 'Passwords do not match' };
       } else {
         const data = {
           username: body.username,
@@ -44,24 +64,73 @@ exports.Signup = async (body) => {
         return { success: true, message: 'Signup Successful' };
       }
     } catch (err) {
-      return { success: false, message: err.message };
+      if (err.code === 11000) {
+        return { success: false, statusCode: 409, message: 'Username or email already exists' };
+      }
+      if (err.name === 'ValidationError' || err.name === 'CastError') {
+        return { success: false, statusCode: 400, message: err.message };
+      }
+      return { success: false, statusCode: 500, message: err.message };
     }
   }
 
 
 exports.ForgetPassword = async (body) => {
-    try {
-      return { success: true, message: 'Forget Password Successful' };
-    } catch(err) {
-      return { success: false, message: err.message };
-    }
+  try {
+    return { success: false, statusCode: 501, message: 'Password reset is not implemented' };
+  } catch (err) {
+    return { success: false, statusCode: 500, message: err.message };
+  }
+}
+
+exports.CreateRefreshSession = async (userId) => {
+  const token = crypto.randomBytes(64).toString('hex');
+
+  await refreshSession.create({
+    userId,
+    tokenHash: hashRefreshToken(token),
+    expiresAt: new Date(Date.now() + REFRESH_TOKEN_TTL_MS),
+  });
+
+  return token;
+};
+
+exports.RotateRefreshToken = async (token) => {
+  if (!isRefreshToken(token)) {
+    return null;
   }
 
-exports.Signout = async () => { 
-    try {
-      await signOut(auth);
-      return { success: true, message: 'Signout Successful' };
-    } catch(err) {
-      return { success: false, message: err.message };
-    }
-}
+  const now = new Date();
+  const nextToken = crypto.randomBytes(64).toString('hex');
+  const session = await refreshSession.findOneAndUpdate(
+    {
+      tokenHash: hashRefreshToken(token),
+      expiresAt: { $gt: now },
+    },
+    {
+      $set: {
+        tokenHash: hashRefreshToken(nextToken),
+        expiresAt: new Date(now.getTime() + REFRESH_TOKEN_TTL_MS),
+      },
+    },
+    { new: true }
+  );
+
+  if (!session) {
+    return null;
+  }
+
+  return {
+    userId: session.userId.toString(),
+    refreshToken: nextToken,
+  };
+};
+
+exports.RevokeRefreshToken = async (token) => {
+  if (!isRefreshToken(token)) {
+    return { success: false, statusCode: 400, message: 'Invalid refresh token' };
+  }
+
+  await refreshSession.deleteOne({ tokenHash: hashRefreshToken(token) });
+  return { success: true, message: 'Signed out' };
+};

@@ -4,7 +4,8 @@ const {
   login,
   signup,
   forgetPassword,
-  signout
+  signout,
+  refresh,
 } = require("../controllers/userController");
 
 // Legacy route: POST /user/login
@@ -26,5 +27,7 @@ router.delete("/sessions", signout);
 // router.post("/forgetpassword", forgetPassword);
 // Suggested new route: POST /user/password-resets
 router.post("/password-resets", forgetPassword);
+
+router.post("/tokens/refresh", refresh);
 
 module.exports = router;

@@ -6,18 +6,21 @@ const getRequestData = (req) => ({
   ...req.params
 });
 
+const responseStatus = (resp, successStatus = 200) =>
+  resp.statusCode || (resp.success ? successStatus : 500);
+
 const addPrice = async (req, res, next) => {
   try {
     const resp = await PriceServices.addPrice(getRequestData(req));
     if (resp.success == true) {
-      res.send({ success: true, message: resp.message });
+      res.status(responseStatus(resp, 201)).send({ success: true, message: resp.message });
     }
     else {
-      res.send({ success: false, message: resp.message });
+      res.status(responseStatus(resp)).send({ success: false, message: resp.message });
     }
 
   } catch (err) {
-    res.send({ success: false, message: err.message });
+    res.status(500).send({ success: false, message: err.message });
   }
 }
 
@@ -25,14 +28,14 @@ const getPrice = async (req, res, next) => {
   try {
     const resp = await PriceServices.getPrice(getRequestData(req));
     if (resp.success == true) {
-      res.send({ success: true, message: resp.message ,data:resp.data});
+      res.status(responseStatus(resp)).send({ success: true, message: resp.message ,data:resp.data});
     }
     else {
-      res.send({ success: false, message: resp.message });
+      res.status(responseStatus(resp)).send({ success: false, message: resp.message });
     }
 
   } catch (err) {
-    res.send({ success: false, message: err.message });
+    res.status(500).send({ success: false, message: err.message });
   }
 }
 

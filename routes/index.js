@@ -33,45 +33,81 @@ const removeDuplicateRecords = (records, field) => {
 };
 
 router.get("/", async (req, res, next) => {
-  var message = {
+  return res.status(200).send({
     success: true,
     message: "Welcome to the SHOWMAN Backend",
-  };
-  res.send(message);
+  });
 });
 
 router.post("/db/backup", async (req, res, next) => {
-  var Price_Collection = await Price.find({});
-  var Customer_Collection = await Customer.find({});
-  var JobData_Collection = await jobData.find({});
-  var Admin_Collection = await User.find({});
-  var data = {
-    priceCollection: Price_Collection,
-    customerCollection: Customer_Collection,
-    jobDataCollection: JobData_Collection,
-    adminCollection: Admin_Collection,
-  }
+  try {
+    const Price_Collection = await Price.find({});
+    const Customer_Collection = await Customer.find({});
+    const JobData_Collection = await jobData.find({});
+    const Admin_Collection = await User.find({});
+    const data = {
+      priceCollection: Price_Collection,
+      customerCollection: Customer_Collection,
+      jobDataCollection: JobData_Collection,
+      adminCollection: Admin_Collection,
+    };
 
-  var message = {
-    success: true,
-    message: "Data Backed up Successfully",
-    data: data
-  };
-  res.send(message);
-})
+    return res.status(200).send({
+      success: true,
+      message: "Data Backed up Successfully",
+      data,
+    });
+  } catch (err) {
+    return res.status(500).send({ success: false, message: err.message });
+  }
+});
 
 router.post("/db/restore", async (req, res, next) => {
-  var { path } = req.body;
-  const zip = new JSZip();
-  const fileData = fs.readFileSync(path, 'binary');
-  var zipData = await zip.loadAsync(fileData);
-  const jsonString = await zipData.file('data.json').async('string');
-  var {
-    priceCollection,
-    jobDataCollection,
-    customerCollection,
-    adminCollection
-  } = JSON.parse(jsonString);
+  const archivePath = req.body && req.body.path;
+  if (typeof archivePath !== "string" || !archivePath.trim()) {
+    return res.status(400).send({ success: false, message: "A ZIP archive path is required" });
+  }
+
+  let priceCollection;
+  let jobDataCollection;
+  let customerCollection;
+  let adminCollection;
+
+  try {
+    const fileData = fs.readFileSync(archivePath, 'binary');
+    const zipData = await new JSZip().loadAsync(fileData);
+    const dataFile = zipData.file('data.json');
+    if (!dataFile) {
+      return res.status(400).send({
+        success: false,
+        message: "The ZIP archive must contain data.json",
+      });
+    }
+
+    ({
+      priceCollection,
+      jobDataCollection,
+      customerCollection,
+      adminCollection,
+    } = JSON.parse(await dataFile.async('string')));
+  } catch (err) {
+    return res.status(400).send({
+      success: false,
+      message: "The supplied backup archive is invalid",
+    });
+  }
+
+  if (
+    !Array.isArray(priceCollection) ||
+    !Array.isArray(jobDataCollection) ||
+    !Array.isArray(customerCollection) ||
+    !Array.isArray(adminCollection)
+  ) {
+    return res.status(400).send({
+      success: false,
+      message: "Backup data must contain all collection arrays",
+    });
+  }
 
   const jobDataResult = removeDuplicateRecords(jobDataCollection, 'job_id');
   const customerResult = removeDuplicateRecords(customerCollection, 'c_id');
@@ -80,26 +116,28 @@ router.post("/db/restore", async (req, res, next) => {
 
   console.log("Duplicate records removed during restore:", {
     jobData: jobDataResult.duplicates,
-    customers: customerResult.duplicates
+    customers: customerResult.duplicates,
   });
 
-  await Price.deleteMany({})
-  await jobData.deleteMany({})
-  await Customer.deleteMany({})
-  await User.deleteMany({})
+  try {
+    await Price.deleteMany({});
+    await jobData.deleteMany({});
+    await Customer.deleteMany({});
+    await User.deleteMany({});
 
-  await Price.insertMany(priceCollection);
-  await jobData.insertMany(jobDataCollection);
-  await Customer.insertMany(customerCollection);
-  await User.insertMany(adminCollection);
+    await Price.insertMany(priceCollection);
+    await jobData.insertMany(jobDataCollection);
+    await Customer.insertMany(customerCollection);
+    await User.insertMany(adminCollection);
 
-  console.log("Data Restored....")
-
-  var message = {
-    success: true,
-    message: "Data Restored Successfully",
-  };
-  res.send(message);
-})
+    console.log("Data Restored....");
+    return res.status(200).send({
+      success: true,
+      message: "Data Restored Successfully",
+    });
+  } catch (err) {
+    return res.status(500).send({ success: false, message: err.message });
+  }
+});
 
 module.exports = router;

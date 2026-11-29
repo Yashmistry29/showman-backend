@@ -8,6 +8,7 @@ const parseCustomerId = (id) => {
 
 const duplicateCustomerResponse = (customer) => ({
   success: true,
+  statusCode: 200,
   message: 'Customer already exists',
   data: customer.c_id
 });
@@ -16,7 +17,7 @@ exports.createCustomer = async (body) => {
   try {
     if (!body || typeof body.name !== 'string' || !body.name.trim()
       || typeof body.address !== 'string' || !body.address.trim()) {
-      return { success: false, message: 'name and address are required' };
+      return { success: false, statusCode: 400, message: 'name and address are required' };
     }
 
     const data = {
@@ -41,6 +42,7 @@ exports.createCustomer = async (body) => {
 
       return {
         success: true,
+        statusCode: result.lastErrorObject.updatedExisting ? 200 : 201,
         message: result.lastErrorObject.updatedExisting
           ? 'Customer already exists'
           : 'Customer Created Successfully',
@@ -60,7 +62,9 @@ exports.createCustomer = async (body) => {
     }
   }
   catch(err){
-    return { success: false, message: err.message };
+    const statusCode = err.code === 11000 ? 409 :
+      (err.name === 'ValidationError' || err.name === 'CastError' ? 400 : 500);
+    return { success: false, statusCode, message: err.message };
   }
 }
 
@@ -68,7 +72,7 @@ exports.editCustomer = async (id, body = {}) => {
     try {
       const c_id = parseCustomerId(id);
       if (c_id === null) {
-        return { success: false, message: 'Invalid customer ID' };
+        return { success: false, statusCode: 400, message: 'Invalid customer ID' };
       }
 
       const data = {};
@@ -78,19 +82,20 @@ exports.editCustomer = async (id, body = {}) => {
       if (body.address !== undefined) data.address = body.address.toUpperCase();
 
       if (Object.keys(data).length === 0) {
-        return { success: false, message: 'No customer fields provided for update' };
+        return { success: false, statusCode: 400, message: 'No customer fields provided for update' };
       }
 
       const resp = await Customer.updateOne({ c_id }, { $set: data });
       if (resp.matchedCount === 0) {
-        return { success: false, message: 'Customer does not exist in database' };
+        return { success: false, statusCode: 404, message: 'Customer does not exist in database' };
       }
       return {
         success: true, message: 'Customer Data Updated'
       }
     }
     catch(err){
-      return { success: false, message: err.message };
+      const statusCode = err.name === 'ValidationError' || err.name === 'CastError' ? 400 : 500;
+      return { success: false, statusCode, message: err.message };
     }
   }
 
@@ -98,18 +103,18 @@ exports.deleteCustomer = async (id) => {
     try {
       const c_id = parseCustomerId(id);
       if (c_id === null) {
-        return { success: false, message: 'Invalid customer ID' };
+        return { success: false, statusCode: 400, message: 'Invalid customer ID' };
       }
 
       const resp = await Customer.deleteOne({ c_id });
       if (resp.deletedCount === 0) {
-        return { success: false, message: 'Customer does not exist in database' };
+        return { success: false, statusCode: 404, message: 'Customer does not exist in database' };
       }
 
       return { success: true, message: 'Customer Deleted Successfully' };
     }
     catch(err){
-      return { success: false, message: err.message };
+      return { success: false, statusCode: 500, message: err.message };
     }
   }
 
@@ -117,7 +122,7 @@ exports.getCustomer = async (id) => {
     try {
       const c_id = parseCustomerId(id);
       if (c_id === null) {
-        return { success: false, message: 'Invalid customer ID' };
+        return { success: false, statusCode: 400, message: 'Invalid customer ID' };
       }
 
       const query = { c_id }
@@ -131,12 +136,13 @@ exports.getCustomer = async (id) => {
       } else {
         return {
           success: false,
+          statusCode: 404,
           message: "Customer Doesnot exist in Database"
         }
       }
     }
     catch(err){
-      return { success: false, message: err.message };
+      return { success: false, statusCode: 500, message: err.message };
     }
   }
 
@@ -146,7 +152,7 @@ exports.getAllCustomers = async () => {
       return { success: true, message: 'Customers Fetched Successfully', data };
     }
     catch(err){
-      return { success: false, message: err.message };
+      return { success: false, statusCode: 500, message: err.message };
     }
   }
 
@@ -158,7 +164,7 @@ exports.getCustomerNameList = async () => {
       return { success: true, message: "Data Fetched Successfully", data: resp }
     }
     catch (err) {
-      return { success: false, message: err.message };
+      return { success: false, statusCode: 500, message: err.message };
     }
   }
 
@@ -172,6 +178,6 @@ exports.getCustomerID = async () => {
         message: customerId
       };
     } catch (err) {
-      return { success: false, message: err.message };
+      return { success: false, statusCode: 500, message: err.message };
     }
   }
