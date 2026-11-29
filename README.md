@@ -168,8 +168,10 @@ test database.
 ## Security notes
 
 Protected routes require an `Authorization: Bearer <access-token>` header.
-Sign-in, account creation, sign-out, token refresh, password reset, and API
-documentation are public. Access tokens expire after 15 minutes; refresh tokens
+Sign-in, account creation, sign-out, token refresh, password reset, the welcome
+route, and API documentation are public. `GET /favicon.ico` is also public and
+returns `204 No Content` because the API does not provide a root favicon.
+Access tokens expire after 15 minutes; refresh tokens
 are rotated when used and expire after 30 days. Signing out revokes the refresh
 token, but an already-issued access token remains usable until it expires.
 

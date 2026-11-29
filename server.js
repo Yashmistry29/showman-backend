@@ -31,6 +31,8 @@ app.use(express.urlencoded({ extended: true }));
 app.use(requestLogger);
 app.use(authenticate);
 
+app.get("/favicon.ico", (req, res) => res.status(204).end());
+
 // Swagger UI setup
 app.get("/api-docs.json", (req, res) => res.json(openApiSpec));
 app.use("/api-docs", swaggerUi.serve, swaggerUi.setup(openApiSpec));

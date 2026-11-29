@@ -8,7 +8,9 @@ const publicRoutes = new Set([
   "POST /user/tokens/refresh",
   "DELETE /user/sessions",
   "GET /api-docs",
-  "GET /api-docs.json"
+  "GET /api-docs.json",
+  "GET /favicon.ico",
+  "GET /"
 ]);
 
 module.exports = (req, res, next) => {
