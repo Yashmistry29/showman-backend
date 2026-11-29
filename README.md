@@ -18,12 +18,15 @@ REST API for SHOWMAN, built with Node.js, Express, and MongoDB through Mongoose.
 2. Create a `.env` file in the project root:
 
    ```dotenv
-   PORT=4000
+   PORT=5000
    CURRENTSERVER=mongodb://127.0.0.1:27017/showman
+   JWT_SECRET=replace-with-a-long-random-secret
    ```
 
    `CURRENTSERVER` must be a MongoDB connection URI. `PORT` is optional and
-   defaults to `4000`. Keep real credentials out of source control.
+   defaults to `5000`. `JWT_SECRET` is required to start the server; replace
+   the example with a strong, private value. Keep `.env` and all real secrets
+   out of source control.
 
 3. Start the server:
 
@@ -35,11 +38,13 @@ REST API for SHOWMAN, built with Node.js, Express, and MongoDB through Mongoose.
 
 ## API documentation and examples
 
-- Swagger UI: `http://localhost:4000/api-docs`
-- OpenAPI JSON: `http://localhost:4000/api-docs.json`
+- Swagger UI: `http://localhost:5000/api-docs`
+- OpenAPI JSON: `http://localhost:5000/api-docs.json`
 - [API.rest](./API.rest) contains sample requests for the active routes. Open it
   in VS Code with the REST Client extension to send requests. Adjust its
   `@baseUrl` if the server is running on another port.
+- [Route status code report](./route-status-code-report.md) lists request and
+  response examples for each route scenario.
 
 All responses use JSON. The exact response fields vary by endpoint; most return
 `success` and `message`, and data-fetching endpoints may also return `data`.
@@ -59,6 +64,7 @@ All responses use JSON. The exact response fields vary by endpoint; most return
 | `POST` | `/user/accounts` | Create an account |
 | `POST` | `/user/sessions` | Log in |
 | `DELETE` | `/user/sessions` | Sign out |
+| `POST` | `/user/tokens/refresh` | Rotate refresh token and issue a new access token |
 | `POST` | `/user/password-resets` | Password-reset placeholder |
 
 ### Customers
@@ -161,8 +167,13 @@ test database.
 
 ## Security notes
 
-JWT authentication is not currently implemented, and the data routes do not
-require login. Do not expose this API to untrusted networks without adding
-authentication and appropriate access controls. The password-reset endpoint is
-a placeholder and does not currently change a password. The signout handler
-also depends on an auth provider that is not configured in this project.
+Protected routes require an `Authorization: Bearer <access-token>` header.
+Sign-in, account creation, sign-out, token refresh, password reset, and API
+documentation are public. Access tokens expire after 15 minutes; refresh tokens
+are rotated when used and expire after 30 days. Signing out revokes the refresh
+token, but an already-issued access token remains usable until it expires.
+
+Authentication does not currently include role-based authorization. In
+particular, database restore is not restricted to an administrator role; only
+expose it to trusted users and networks. The password-reset endpoint is a
+placeholder and returns `501 Not Implemented`.

@@ -1,4 +1,52 @@
-const post = (summary, tag, properties = {}, required = []) => ({
+const responseDescriptions = {
+  200: "Request succeeded; duplicate-safe create operations may return an existing record",
+  201: "Resource created",
+  400: "Request is invalid or required data is missing",
+  401: "Authentication failed, or credentials/token are invalid",
+  404: "Requested resource was not found",
+  409: "Resource conflicts with an existing record",
+  500: "Unexpected server or database error",
+  501: "Operation is not implemented"
+};
+
+const responseExamples = {
+  200: { success: true, message: "Operation completed successfully" },
+  201: { success: true, message: "Resource created successfully" },
+  400: { success: false, message: "Invalid request" },
+  401: { success: false, message: "A valid Bearer token is required" },
+  404: { success: false, message: "Resource not found" },
+  409: { success: false, message: "Resource conflict" },
+  500: { success: false, message: "Server or database error" },
+  501: { success: false, message: "Operation is not implemented" }
+};
+
+const responses = (successStatus, errorStatuses = []) => {
+  const statuses = [successStatus, ...errorStatuses];
+  const result = {};
+  for (const status of statuses) {
+    result[status] = {
+      description: responseDescriptions[status],
+      content: {
+        "application/json": {
+          schema: { $ref: "#/components/schemas/ApiResponse" },
+          examples: {
+            response: { value: responseExamples[status] }
+          }
+        }
+      }
+    };
+  }
+  return result;
+};
+
+const post = (
+  summary,
+  tag,
+  properties = {},
+  required = [],
+  successStatus = 200,
+  errorStatuses = []
+) => ({
   summary,
   tags: [tag],
   requestBody: {
@@ -14,32 +62,14 @@ const post = (summary, tag, properties = {}, required = []) => ({
       }
     }
   },
-  responses: {
-    "200": {
-      description: "Operation result",
-      content: {
-        "application/json": {
-          schema: { $ref: "#/components/schemas/ApiResponse" }
-        }
-      }
-    }
-  }
+  responses: responses(successStatus, errorStatuses)
 });
 
-const get = (summary, tag, parameters = []) => ({
+const get = (summary, tag, parameters = [], errorStatuses = []) => ({
   summary,
   tags: [tag],
   ...(parameters.length > 0 ? { parameters } : {}),
-  responses: {
-    "200": {
-      description: "Operation result",
-      content: {
-        "application/json": {
-          schema: { $ref: "#/components/schemas/ApiResponse" }
-        }
-      }
-    }
-  }
+  responses: responses(200, errorStatuses)
 });
 
 const pathParameter = (name, schema = numberField) => ({
@@ -78,6 +108,7 @@ const openApiSpec = {
     description: "API documentation for the SHOWMAN backend."
   },
   servers: [{ url: "/", description: "Current server" }],
+  security: [{ bearerAuth: [] }],
   tags: [
     { name: "General" },
     { name: "Database" },
@@ -92,16 +123,7 @@ const openApiSpec = {
       get: {
         summary: "Get the API welcome message",
         tags: ["General"],
-        responses: {
-          "200": {
-            description: "Welcome message",
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/ApiResponse" }
-              }
-            }
-          }
-        }
+        responses: responses(200, [401])
       }
     },
     "/db/backup": {
@@ -469,6 +491,13 @@ const openApiSpec = {
     }
   },
   components: {
+    securitySchemes: {
+      bearerAuth: {
+        type: "http",
+        scheme: "bearer",
+        bearerFormat: "JWT"
+      }
+    },
     schemas: {
       ApiResponse: {
         type: "object",
@@ -480,6 +509,18 @@ const openApiSpec = {
               { type: "number" },
               { type: "object", additionalProperties: true }
             ]
+          },
+          token: {
+            type: "string",
+            description: "15-minute JWT access token"
+          },
+          refreshToken: {
+            type: "string",
+            description: "Rotating refresh token; replace it after each refresh"
+          },
+          expiresIn: {
+            type: "integer",
+            description: "Access token lifetime in seconds"
           },
           data: {},
           customerData: { type: "array", items: { type: "object", additionalProperties: true } }
@@ -551,30 +592,45 @@ for (const path of obsoletePaths) {
 }
 
 Object.assign(openApiSpec.paths, {
+  "/db/backup": {
+    post: {
+      summary: "Back up database collections",
+      tags: ["Database"],
+      responses: responses(200, [401, 500])
+    }
+  },
+  "/db/restore": {
+    post: post("Restore database from a ZIP file", "Database", {
+      path: { ...stringField, description: "Path to a ZIP archive containing data.json" }
+    }, ["path"], 200, [400, 401, 500])
+  },
   "/customer": {
     post: post("Create a customer; c_id is generated from the shared ID sequence", "Customers", customerFields, [
-      "name", "phone", "address"
-    ]),
-    get: get("Get all customers", "Customers")
+      "name", "address"
+    ], 201, [200, 400, 401, 409, 500]),
+    get: get("Get all customers", "Customers", [], [401, 500])
   },
   "/customer/{c_id}": {
-    get: get("Fetch a customer by c_id", "Customers", [pathParameter("c_id")]),
-    put: post("Update a customer", "Customers", customerFields, ["name", "phone", "address"]),
+    get: get("Fetch a customer by c_id", "Customers", [pathParameter("c_id")], [400, 401, 404, 500]),
+    put: {
+      ...post("Update a customer", "Customers", customerFields, [], 200, [400, 401, 404, 500]),
+      parameters: [pathParameter("c_id")]
+    },
     delete: {
       summary: "Delete a customer",
       tags: ["Customers"],
       parameters: [pathParameter("c_id")],
-      responses: get("Delete a customer", "Customers").responses
+      responses: responses(200, [400, 401, 404, 500])
     }
   },
   "/customer/{c_id}/details": {
-    get: get("Fetch customer details by c_id", "Customers", [pathParameter("c_id")])
+    get: get("Fetch customer details by c_id", "Customers", [pathParameter("c_id")], [400, 401, 404, 500])
   },
   "/customer/id": {
-    get: get("Preview the next ID in the shared customer, job, and employee sequence", "Customers")
+    get: get("Preview the next ID in the shared customer, job, and employee sequence", "Customers", [], [401, 500])
   },
   "/customer/names": {
-    get: get("Get customer names and IDs", "Customers")
+    get: get("Get customer names and IDs", "Customers", [], [401, 500])
   },
   "/employee": {
     post: post("Create an employee; e_id is generated from the shared ID sequence", "Employees", {
@@ -583,94 +639,120 @@ Object.assign(openApiSpec.paths, {
       phone: stringField,
       type: { type: "array" },
       wages_type: stringField
-    }, ["name"])
+    }, ["name"], 201, [200, 400, 401, 409, 500])
   },
   "/employee/{e_id}": {
-    get: get("Fetch an employee by ID", "Employees", [pathParameter("e_id")]),
-    put: post("Update an employee", "Employees", {
-      name: stringField,
-      address: stringField,
-      phone: stringField,
-      type: { type: "array" },
-      wages_type: stringField
-    })
+    get: get("Fetch an employee by ID", "Employees", [pathParameter("e_id")], [400, 401, 404, 500]),
+    put: {
+      ...post("Update an employee", "Employees", {
+        name: stringField,
+        address: stringField,
+        phone: stringField,
+        type: { type: "array" },
+        wages_type: stringField
+      }, [], 200, [400, 401, 404, 500]),
+      parameters: [pathParameter("e_id")]
+    }
   },
   "/employee/id": {
-    get: get("Preview the next ID in the shared customer, job, and employee sequence", "Employees")
+    get: get("Preview the next ID in the shared customer, job, and employee sequence", "Employees", [], [401, 500])
   },
   "/employee/names": {
-    get: get("Get employee names and IDs", "Employees")
+    get: get("Get employee names and IDs", "Employees", [], [401, 500])
   },
   "/job": {
     post: post("Create a job; job_id is generated from the shared ID sequence", "Jobs", jobFields, [
       "c_id", "jobData"
-    ]),
-    get: get("Get all jobs", "Jobs")
+    ], 201, [200, 400, 401, 404, 409, 500]),
+    get: get("Get all jobs", "Jobs", [], [401, 500])
   },
   "/job/{job_id}": {
-    get: get("Fetch a job by job_id", "Jobs", [pathParameter("job_id")])
+    get: get("Fetch a job by job_id", "Jobs", [pathParameter("job_id")], [400, 401, 404, 500])
   },
   "/job/{job_id}/price": {
-    get: get("Get current prices recorded on a job", "Jobs", [pathParameter("job_id")])
+    get: get("Get current prices recorded on a job", "Jobs", [pathParameter("job_id")], [400, 401, 404, 500])
   },
   "/job/customer/{c_id}/jobs": {
-    get: get("Get jobs for a customer", "Jobs", [pathParameter("c_id")]),
-    post: post("Create another job for a customer", "Jobs", {
-      jobData: { type: "object", additionalProperties: true }
-    }, ["jobData"])
+    get: get("Get jobs for a customer", "Jobs", [pathParameter("c_id")], [400, 401, 404, 500]),
+    post: {
+      ...post("Create another job for a customer", "Jobs", {
+        jobData: { type: "object", additionalProperties: true }
+      }, ["jobData"], 201, [400, 401, 404, 409, 500]),
+      parameters: [pathParameter("c_id")]
+    }
   },
   "/job/customer/{c_id}/jobs/{job_id}": {
     delete: {
       summary: "Remove a job from a customer's job list",
       tags: ["Jobs"],
       parameters: [pathParameter("c_id"), pathParameter("job_id")],
-      responses: get("Delete a job", "Jobs").responses
+      responses: responses(200, [400, 401, 404, 500])
     }
   },
   "/job/mobile/{mobile}": {
-    get: get("Get jobs for a customer phone number", "Jobs", [pathParameter("mobile", stringField)])
+    get: get("Get jobs for a customer phone number", "Jobs", [pathParameter("mobile", stringField)], [400, 401, 404, 500])
   },
   "/job/dates": {
     get: get("Get jobs with return dates in a range", "Jobs", [
       queryParameter("startDate", { type: "string", format: "date-time" }),
       queryParameter("endDate", { type: "string", format: "date-time" })
-    ])
+    ], [400, 401, 404, 500])
   },
   "/job/id": {
-    get: get("Preview the next ID in the shared customer, job, and employee sequence", "Jobs")
+    get: get("Preview the next ID in the shared customer, job, and employee sequence", "Jobs", [], [401, 500])
   },
   "/price": {
     post: post("Add a new shirt and pant price record", "Prices", {
       shirt_price: numberField,
       pant_price: numberField
-    }, ["shirt_price", "pant_price"]),
-    get: get("Get the latest prices", "Prices")
+    }, ["shirt_price", "pant_price"], 201, [400, 401, 500]),
+    get: get("Get the latest prices", "Prices", [], [401, 404, 500])
   },
   "/user/sessions": {
-    post: post("Sign in with a username and password", "Users", {
-      username: stringField,
-      password: stringField
-    }, ["username", "password"]),
-    delete: get("Sign out", "Users")
+    post: {
+      ...post("Sign in with a username and password", "Users", {
+        username: stringField,
+        password: stringField
+      }, ["username", "password"], 200, [400, 401, 500]),
+      security: []
+    },
+    delete: {
+      ...post("Revoke a refresh session", "Users", {
+        refreshToken: stringField
+      }, ["refreshToken"], 200, [400, 500]),
+      security: []
+    }
+  },
+  "/user/tokens/refresh": {
+    post: {
+      ...post("Rotate a refresh token and issue a new access token", "Users", {
+        refreshToken: stringField
+      }, ["refreshToken"], 200, [400, 401, 500]),
+      security: []
+    }
   },
   "/user/accounts": {
-    post: post("Create a user account", "Users", {
-      username: stringField,
-      email: { type: "string", format: "email" },
-      password: stringField,
-      confirmPassword: stringField
-    }, ["username", "email", "password", "confirmPassword"])
+    post: {
+      ...post("Create a user account", "Users", {
+        username: stringField,
+        email: { type: "string", format: "email" },
+        password: stringField,
+        confirmPassword: stringField
+      }, ["username", "email", "password", "confirmPassword"], 201, [400, 409, 500]),
+      security: []
+    }
   },
   "/user/password-resets": {
-    post: post("Request a password reset", "Users", {
-      username: stringField,
-      email: { type: "string", format: "email" }
-    })
+    post: {
+      ...post("Request a password reset", "Users", {
+        username: stringField,
+        email: { type: "string", format: "email" }
+      }, [], 501, [500]),
+      security: []
+    }
   }
 });
 
-for (const [path, method] of [["/db/backup", "post"]]) {
-  delete openApiSpec.paths[path][method];
-}
+delete openApiSpec.paths["/db/backup"].get;
 
 module.exports = openApiSpec;

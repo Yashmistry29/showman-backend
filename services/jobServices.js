@@ -6,11 +6,11 @@ exports.createJob = async (body) => {
     try {
       const c_id = Number(body.c_id);
       if (!Number.isSafeInteger(c_id) || c_id < 0 || !body.jobData) {
-        return { success: false, message: 'Valid c_id and jobData are required' };
+        return { success: false, statusCode: 400, message: 'Valid c_id and jobData are required' };
       }
       const customer = await Customer.findOne({ c_id });
       if (!customer) {
-        return { success: false, message: 'Customer does not exist' };
+        return { success: false, statusCode: 404, message: 'Customer does not exist' };
       }
 
       const jobData = { ...body.jobData, job_id: await idCounterService.getNextId('job', true) };
@@ -33,6 +33,7 @@ exports.createJob = async (body) => {
 
       return {
         success: true,
+        statusCode: result.lastErrorObject.updatedExisting ? 200 : 201,
         message: result.lastErrorObject.updatedExisting
           ? 'Job already exists'
           : 'Job created successfully',
@@ -41,9 +42,10 @@ exports.createJob = async (body) => {
     }
     catch (err) {
       if (err.code === 11000) {
-        return { success: false, message: 'Job ID already exists' };
+        return { success: false, statusCode: 409, message: 'Job ID already exists' };
       }
-      return { success: false, message: err.message };
+      const statusCode = err.name === 'ValidationError' || err.name === 'CastError' ? 400 : 500;
+      return { success: false, statusCode, message: err.message };
     }
   }
 
@@ -51,11 +53,11 @@ exports.getJob = async (jobId) => {
     try {
       const job_id = Number(jobId);
       if (!Number.isSafeInteger(job_id) || job_id < 0) {
-        return { success: false, message: 'Invalid job ID' };
+        return { success: false, statusCode: 400, message: 'Invalid job ID' };
       }
       const data = await JobData.findOne({ job_id });
       if (data === null) {
-        return { success: false, message: 'Job doesnot exist' };
+        return { success: false, statusCode: 404, message: 'Job doesnot exist' };
       }
       else {
         return { success: true, message: 'Job Fetched Successfull',data:data};
@@ -63,7 +65,7 @@ exports.getJob = async (jobId) => {
     }
     catch (err) {
       console.log(err);
-      return { success: false, message: err.message };
+      return { success: false, statusCode: 500, message: err.message };
     }
   }
 
@@ -71,11 +73,11 @@ exports.updateJob = async (customerId, body) => {
     try {
       const c_id = Number(customerId);
       if (!Number.isSafeInteger(c_id) || c_id < 0) {
-        return { success: false, message: 'Invalid customer ID' };
+        return { success: false, statusCode: 400, message: 'Invalid customer ID' };
       }
       const customerExists = await Customer.exists({ c_id });
       if (!customerExists) {
-        return { success: false, message: 'Customer does not exist' };
+        return { success: false, statusCode: 404, message: 'Customer does not exist' };
       }
 
       const jobData = { ...body.jobData, job_id: await idCounterService.getNextId('job', true) };
@@ -84,11 +86,13 @@ exports.updateJob = async (customerId, body) => {
         $addToSet: { job_ids: job.job_id },
         $set: { latest_job_id: job.job_id }
       });
-      return { success: true, message: 'Job created and added to customer', data: job };
+      return { success: true, statusCode: 201, message: 'Job created and added to customer', data: job };
     }
     catch (err) {
       console.log(err);
-      return { success: false, message: err.message };
+      const statusCode = err.code === 11000 ? 409 :
+        (err.name === 'ValidationError' || err.name === 'CastError' ? 400 : 500);
+      return { success: false, statusCode, message: err.message };
     }
   }
   
@@ -97,7 +101,7 @@ exports.deleteJob = async (customerId, jobId) => {
       const c_id = Number(customerId);
       const job_id = Number(jobId);
       if (!Number.isSafeInteger(c_id) || c_id < 0 || !Number.isSafeInteger(job_id) || job_id < 0) {
-        return { success: false, message: 'Invalid customer or job ID' };
+        return { success: false, statusCode: 400, message: 'Invalid customer or job ID' };
       }
       const resp = await Customer.updateOne({ c_id, job_ids: job_id }, {
         $pull: {
@@ -108,14 +112,14 @@ exports.deleteJob = async (customerId, jobId) => {
         }
       });
       if (resp.matchedCount === 0) {
-        return { success: false, message: 'Job is not associated with this customer' };
+        return { success: false, statusCode: 404, message: 'Job is not associated with this customer' };
       }
 
       return { success: true, message: 'Job Deleted Successfully' };
     }
     catch (err) {
       console.log(err);
-      return { success: false, message: err.message };
+      return { success: false, statusCode: 500, message: err.message };
     }
   }
 
@@ -126,7 +130,7 @@ exports.getAllJobs = async () => {
     }
     catch (err) {
       console.log(err);
-      return { success: false, message: err.message };
+      return { success: false, statusCode: 500, message: err.message };
     }
   }
 
@@ -134,29 +138,29 @@ exports.getAllJobDataByName = async (customerId) => {
     try {
       const c_id = Number(customerId);
       if (!Number.isSafeInteger(c_id) || c_id < 0) {
-        return { success: false, message: 'Invalid customer ID' };
+        return { success: false, statusCode: 400, message: 'Invalid customer ID' };
       }
       const customer = await Customer.findOne({ c_id });
       if (!customer) {
-        return { success: false, message: 'Customer does not exist' };
+        return { success: false, statusCode: 404, message: 'Customer does not exist' };
       }
       const data = await JobData.find({ job_id: { $in: customer.job_ids || [] } }).sort({ job_id: 1 });
       return { success: true, message: 'All Jobs Fetched Successfully', customerData: [customer], data };
     }
     catch (err) {
       console.log(err);
-      return { success: false, message: err.message };
+      return { success: false, statusCode: 500, message: err.message };
     }
   }
 
 exports.getAllJobDataByMobile = async (mobile) => {
     try {
       if (!mobile) {
-        return { success: false, message: 'Mobile number is required' };
+        return { success: false, statusCode: 400, message: 'Mobile number is required' };
       }
       const customerData = await Customer.find({ phone: String(mobile) });
       if (customerData.length === 0) {
-        return { success: false, message: 'No Records Found' };
+        return { success: false, statusCode: 404, message: 'No Records Found' };
       }
       const jobIds = customerData.flatMap(customer => customer.job_ids || []);
       const data = await JobData.find({ job_id: { $in: jobIds } }).sort({ job_id: 1 });
@@ -164,7 +168,7 @@ exports.getAllJobDataByMobile = async (mobile) => {
     }
     catch (err) {
       console.log(err);
-      return { success: false, message: err.message };
+      return { success: false, statusCode: 500, message: err.message };
     }
   }
 
@@ -173,7 +177,7 @@ exports.getJobsBetweenDates = async (body) => {
       const start = new Date(body.startDate);
       const end = new Date(body.endDate);
       if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start > end) {
-        return { success: false, message: 'Valid startDate and endDate are required' };
+        return { success: false, statusCode: 400, message: 'Valid startDate and endDate are required' };
       }
       const startDate = start.toISOString();
       const endDate = end.toISOString();
@@ -182,7 +186,7 @@ exports.getJobsBetweenDates = async (body) => {
       }).sort({ job_id: 1 });
 
       if (data.length == 0) {
-        return { success: false, message: 'No Records Found' };
+        return { success: false, statusCode: 404, message: 'No Records Found' };
       }
       const jobIds = data.map(job => job.job_id);
       const customerData = await Customer.find({ job_ids: { $in: jobIds } });
@@ -190,7 +194,7 @@ exports.getJobsBetweenDates = async (body) => {
     }
     catch (err) {
       console.log(err);
-      return { success: false, message: err.message };
+      return { success: false, statusCode: 500, message: err.message };
     }
   }
 
@@ -203,7 +207,7 @@ exports.getJobID = async () => {
       }
     }
     catch (err) {
-      return { success: false, message: err.message };
+      return { success: false, statusCode: 500, message: err.message };
     }
   }
 
@@ -211,11 +215,11 @@ exports.getCurrentJobPrice = async (jobId) => {
     try {
       const job_id = Number(jobId);
       if (!Number.isSafeInteger(job_id) || job_id < 0) {
-        return { success: false, message: 'Invalid job ID' };
+        return { success: false, statusCode: 400, message: 'Invalid job ID' };
       }
       const resp = await JobData.findOne({ job_id });
       if (!resp) {
-        return { success: false, message: 'Job does not exist' };
+        return { success: false, statusCode: 404, message: 'Job does not exist' };
       }
       var data = {
         totalPrice: resp.totalPrice,
@@ -228,6 +232,6 @@ exports.getCurrentJobPrice = async (jobId) => {
       }
     }
     catch (err) {
-      return { success: false, message: err.message };
+      return { success: false, statusCode: 500, message: err.message };
     }
 }

@@ -22,14 +22,16 @@ exports.createEmployee = async (body) => {
       message: result.lastErrorObject.updatedExisting
         ? "Employee already exists"
         : "Employee created successfully",
+      statusCode: result.lastErrorObject.updatedExisting ? 200 : 201,
       data: employee.e_id
     };
   }
   catch (err) {
     if (err.code === 11000) {
-      return { success: false, message: "Employee ID already exists" };
+      return { success: false, statusCode: 409, message: "Employee ID already exists" };
     }
-    return { success: false, message: err.message };
+    const statusCode = err.name === "ValidationError" || err.name === "CastError" ? 400 : 500;
+    return { success: false, statusCode, message: err.message };
   }
 }
 
@@ -37,7 +39,7 @@ exports.updateEmployee = async (id, body) => {
   try {
     const e_id = Number(id);
     if (!Number.isSafeInteger(e_id) || e_id < 0) {
-      return { success: false, message: "Invalid employee ID" };
+      return { success: false, statusCode: 400, message: "Invalid employee ID" };
     }
 
     const data = { ...body };
@@ -47,11 +49,12 @@ exports.updateEmployee = async (id, body) => {
     if (resp.matchedCount > 0) {
       return { success: true, message: "Employee data updated successfully" };
     } else {
-      return { success: false, message: "Employee not found" };
+      return { success: false, statusCode: 404, message: "Employee not found" };
     }
   }
   catch (err) {
-    return { success: false, message: err.message };
+    const statusCode = err.name === "ValidationError" || err.name === "CastError" ? 400 : 500;
+    return { success: false, statusCode, message: err.message };
   }
 }
 
@@ -59,19 +62,19 @@ exports.getEmployee = async (id) => {
   try {
     const e_id = Number(id);
     if (!Number.isSafeInteger(e_id) || e_id < 0) {
-      return { success: false, message: "Invalid employee ID" };
+      return { success: false, statusCode: 400, message: "Invalid employee ID" };
     }
     const resp = await Employee.findOne({ e_id });
 
     if (resp) {
       return { success: true, message: "Employee data fetched successfully", data: resp };
     } else {
-      return { success: false, message: "Employee not found" };
+      return { success: false, statusCode: 404, message: "Employee not found" };
     }
 
   }
   catch (err) {
-    return { success: false, message: err.message };
+    return { success: false, statusCode: 500, message: err.message };
   }
 }
 
@@ -85,7 +88,7 @@ exports.getEmployeeNameList = async () => {
     return { success: true, message: "Employee names fetched successfully", data: employeeList };
   }
   catch (err) {
-    return { success: false, message: err.message };
+    return { success: false, statusCode: 500, message: err.message };
   }
 }
 
@@ -95,6 +98,6 @@ exports.getEmployeeId = async () => {
     return { success: true, message: "Employee ID fetched successfully", data: e_id };
   }
   catch (err) {
-    return { success: false, message: err.message };
+    return { success: false, statusCode: 500, message: err.message };
   }
 }

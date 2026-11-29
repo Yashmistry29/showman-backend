@@ -17,7 +17,8 @@ exports.addPrice = async (body) => {
     }
     catch (err) {
       console.log(err);
-      return { success: false, message: err.message };
+      const statusCode = err.name === 'ValidationError' || err.name === 'CastError' ? 400 : 500;
+      return { success: false, statusCode, message: err.message };
     }
   }
 
@@ -26,12 +27,15 @@ exports.getPrice = async () => {
       const price = {};
 
       var resp = await PriceCollection.findOne().sort({ date: -1 }).limit(1);
+      if (!resp) {
+        return { success: false, statusCode: 404, message: 'No price has been configured' };
+      }
       price["shirt_price"] = resp.shirt_price;
       price["pant_price"] = resp.pant_price;
       return { success: true, message: 'Price Fetched Successfully',data:price};
     }
     catch (err) {
       console.log(err);
-      return { success: false, message: err.message };
+      return { success: false, statusCode: 500, message: err.message };
     }
 }

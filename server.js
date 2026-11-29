@@ -8,6 +8,7 @@ const app = express();
 const swaggerUi = require("swagger-ui-express");
 const openApiSpec = require("./swagger");
 const requestLogger = require("./middleware/requestLogger");
+const authenticate = require("./middleware/authenticate");
 
 // CORS
 var cors = require("cors");
@@ -28,6 +29,7 @@ const PORT = config.port || 5000;
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(requestLogger);
+app.use(authenticate);
 
 // Swagger UI setup
 app.get("/api-docs.json", (req, res) => res.json(openApiSpec));

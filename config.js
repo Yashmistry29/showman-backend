@@ -13,19 +13,15 @@ dotenv.config();
 //   MEASUREMENT_ID,
 // } = process.env;
 
-const { TESTSERVER, PORT, MAINSERVER, BACKUPSERVER, CURRENTSERVER } = process.env;
+const { TESTSERVER, PORT, MAINSERVER, BACKUPSERVER, CURRENTSERVER, JWT_SECRET } = process.env;
+
+if (!JWT_SECRET) {
+  throw new Error("JWT_SECRET must be set");
+}
 
 module.exports = {
   port: PORT,
-  // firebaseConfig: {
-  //   apiKey: API_KEY,
-  //   authDomain: AUTHDOMAIN,
-  //   projectId: PROJECT_ID,
-  //   storageBucket: STORAGEBUCKET,
-  //   messagingSenderId: MESSAGING_SENDER_ID,
-  //   appId: APP_ID,
-  //   measurementId: MEASUREMENT_ID,
-  // },
+  jwtSecret: JWT_SECRET,
   testServer: TESTSERVER,
   mainServer: MAINSERVER,
   backupServer: BACKUPSERVER,
