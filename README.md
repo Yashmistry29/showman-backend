@@ -46,6 +46,10 @@ REST API for SHOWMAN, built with Node.js, Express, and MongoDB through Mongoose.
 - [Route status code report](./route-status-code-report.md) lists request and
   response examples for each route scenario.
 
+For Vercel deployments, `vercel.json` explicitly includes the `swagger-ui-dist`
+assets in the function bundle. Keep this setting so Swagger's CSS and JavaScript
+are served correctly. Redeploy after changing the build configuration.
+
 All responses use JSON. The exact response fields vary by endpoint; most return
 `success` and `message`, and data-fetching endpoints may also return `data`.
 
