@@ -65,7 +65,7 @@ All responses use JSON. The exact response fields vary by endpoint; most return
 
 | Method | Path | Description |
 | --- | --- | --- |
-| `POST` | `/user/accounts` | Create an account |
+| `POST` | `/user/accounts` | Create an ordinary user account (administrator only) |
 | `POST` | `/user/sessions` | Log in |
 | `DELETE` | `/user/sessions` | Sign out |
 | `POST` | `/user/tokens/refresh` | Rotate refresh token and issue a new access token |
@@ -129,6 +129,20 @@ exist in your database when trying dependent requests.
 
 ## Database backup and restore
 
+Both routes and `POST /user/accounts` require a valid Bearer token and an account with `role: "admin"`
+in the MongoDB `Admin` collection. Set this field manually on the selected
+account. New accounts default to `role: "user"`; signup ignores supplied roles.
+Accounts with no role or any role other than `admin` receive `403` with
+`{"success":false,"message":"Administrator access is required"}`.
+The role is read from MongoDB on every account-creation and backup/restore request, so manual role
+changes take effect without issuing a new token. Deleted accounts receive `401`;
+role lookup failures return `500` without running the operation.
+
+Login and refresh access JWTs contain `sub` (account ID) and `role` (`admin` or
+`user`). Missing or unrecognized roles are represented as `user`. Refresh reads
+the current database role; deleted accounts cannot refresh. The claim is a
+snapshot for clients, not the authority for backup/restore access.
+
 `POST /db/backup` returns the Price, Customer, JobData, and Admin collections in
 its response. Save that data in the format expected by the restore process.
 
@@ -148,11 +162,33 @@ the supplied data. Use it only with a verified backup.
 ## Development
 
 ```sh
-npm start
+npm run dev
 ```
 
-The `npm test` script currently starts the server with `nodemon`; it does not
-run an automated test suite.
+This runs `nodemon server.js` and restarts the server when source files change.
+Use `npm start` to run the server without the watcher.
+
+## Tests
+
+Requires Node.js 22 or newer. Run the Jest suite:
+
+```sh
+npm test
+```
+
+These are mocked-database integration tests: the suite exercises the actual Express routes, controllers, authentication and
+services, with mocked database models and restore-file reads. It covers login,
+signup, refresh rotation, signout, login-rate-limit thresholds and expiry,
+administrator backup/restore access, resource-route success/validation/failure
+responses, targeted writes, and public Swagger assets. The rate-limit tests use
+Jest's fake clock to test the 15-minute boundary without waiting; network timers
+remain real. Each test closes its HTTP server and restores the clock afterward.
+No environment secrets, real database connections, or real restore files are used.
+
+Mocks verify application behavior, not MongoDB's indexes or persistence.
+Separately verify unique indexes and duplicate rejection on a disposable test
+database, and test deployed proxy/asset behavior after deployment.
+Restore remains non-transactional; passing tests do not guarantee rollback.
 
 ## Test database seed data
 
@@ -171,15 +207,32 @@ test database.
 
 ## Security notes
 
+Authentication endpoints accept fields only from the request body; login and
+signup do not read credentials from query parameters. Send JSON bodies and
+never put passwords or tokens in URLs.
+
+`POST /user/sessions` allows 10 attempts per IP in a 15-minute window, counting
+successful, failed, and malformed login attempts. Excess attempts return `429`
+with `{"success":false,"message":"Too many login attempts. Please try again later."}`
+and a `Retry-After` header in seconds. Other user routes are not rate-limited.
+The header is exposed through CORS so the Electron renderer can display the
+server's retry duration. This does not restrict the existing allowed origins.
+The limiter stores counters in memory: Vercel instances have separate counters,
+and restarting an instance resets them. This is best-effort protection, not a
+deployment-wide limit. Vercel deployments (`VERCEL=1`) trust one proxy hop for
+client IP detection; direct local servers do not trust forwarded IP headers.
+
 Protected routes require an `Authorization: Bearer <access-token>` header.
-Sign-in, account creation, sign-out, token refresh, password reset, the welcome
+Sign-in, sign-out, token refresh, password reset, the welcome
 route, and API documentation are public. `GET /favicon.ico` is also public and
 returns `204 No Content` because the API does not provide a root favicon.
-Access tokens expire after 15 minutes; refresh tokens
+Access tokens expire after 45 minutes; refresh tokens
 are rotated when used and expire after 30 days. Signing out revokes the refresh
 token, but an already-issued access token remains usable until it expires.
 
-Authentication does not currently include role-based authorization. In
-particular, database restore is not restricted to an administrator role; only
-expose it to trusted users and networks. The password-reset endpoint is a
+Account creation, backup and restore require administrator authorization. 
+Restore still accepts
+a server-local file path and replaces collections without a transaction; keep
+it on trusted networks and use verified backups. There is no Vercel-specific
+block. The password-reset endpoint is a
 placeholder and returns `501 Not Implemented`.

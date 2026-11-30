@@ -7,9 +7,10 @@ Authorization: Bearer {{login.response.body.token}}
 ### OpenAPI specification
 GET {{baseUrl}}/api-docs.json
 
-### Create a user account
+### Create a user account (run login first with an administrator account)
 POST {{baseUrl}}/user/accounts
 Content-Type: application/json
+Authorization: Bearer {{login.response.body.token}}
 
 {
   "username": "sample-user",

@@ -3,8 +3,10 @@ const responseDescriptions = {
   201: "Resource created",
   400: "Request is invalid or required data is missing",
   401: "Authentication failed, or credentials/token are invalid",
+  403: "Administrator access is required",
   404: "Requested resource was not found",
   409: "Resource conflicts with an existing record",
+  429: "Too many login attempts; retry after the rate-limit window",
   500: "Unexpected server or database error",
   501: "Operation is not implemented"
 };
@@ -14,8 +16,10 @@ const responseExamples = {
   201: { success: true, message: "Resource created successfully" },
   400: { success: false, message: "Invalid request" },
   401: { success: false, message: "A valid Bearer token is required" },
+  403: { success: false, message: "Administrator access is required" },
   404: { success: false, message: "Resource not found" },
   409: { success: false, message: "Resource conflict" },
+  429: { success: false, message: "Too many login attempts. Please try again later." },
   500: { success: false, message: "Server or database error" },
   501: { success: false, message: "Operation is not implemented" }
 };
@@ -512,7 +516,7 @@ const openApiSpec = {
           },
           token: {
             type: "string",
-            description: "15-minute JWT access token"
+            description: "45-minute JWT access token with sub (account ID) and role (admin or user) claims. Refresh reads the current database role; backup/restore authorization always checks MongoDB."
           },
           refreshToken: {
             type: "string",
@@ -594,15 +598,15 @@ for (const path of obsoletePaths) {
 Object.assign(openApiSpec.paths, {
   "/db/backup": {
     post: {
-      summary: "Back up database collections",
+      summary: "Back up database collections (administrator only)",
       tags: ["Database"],
-      responses: responses(200, [401, 500])
+      responses: responses(200, [401, 403, 500])
     }
   },
   "/db/restore": {
-    post: post("Restore database from a ZIP file", "Database", {
+    post: post("Restore database from a ZIP file (administrator only)", "Database", {
       path: { ...stringField, description: "Path to a ZIP archive containing data.json" }
-    }, ["path"], 200, [400, 401, 500])
+    }, ["path"], 200, [400, 401, 403, 500])
   },
   "/customer": {
     post: post("Create a customer; c_id is generated from the shared ID sequence", "Customers", customerFields, [
@@ -713,7 +717,8 @@ Object.assign(openApiSpec.paths, {
       ...post("Sign in with a username and password", "Users", {
         username: stringField,
         password: stringField
-      }, ["username", "password"], 200, [400, 401, 500]),
+      }, ["username", "password"], 200, [400, 401, 429, 500]),
+      description: "Credentials are accepted only in the request body. Limited to 10 attempts per IP per 15 minutes, per server instance. Excess attempts include a Retry-After header.",
       security: []
     },
     delete: {
@@ -738,8 +743,8 @@ Object.assign(openApiSpec.paths, {
         email: { type: "string", format: "email" },
         password: stringField,
         confirmPassword: stringField
-      }, ["username", "email", "password", "confirmPassword"], 201, [400, 409, 500]),
-      security: []
+      }, ["username", "email", "password", "confirmPassword"], 201, [400, 401, 403, 409, 500]),
+      description: "Requires a Bearer token and the current database administrator role. Creates ordinary users only; account fields are accepted only in the request body."
     }
   },
   "/user/password-resets": {

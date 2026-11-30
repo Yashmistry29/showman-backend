@@ -2,24 +2,18 @@ const userServices = require('../services/userServices');
 const jwt = require("jsonwebtoken");
 const config = require("../config");
 
-const getRequestData = (req) => ({
-  ...req.body,
-  ...req.query,
-  ...req.params
-});
+const ACCESS_TOKEN_EXPIRES_IN_SECONDS = 45 * 60;
 
-const ACCESS_TOKEN_EXPIRES_IN_SECONDS = 15 * 60;
-
-const createAccessToken = (userId) =>
+const createAccessToken = (userId, role) =>
   jwt.sign(
-    { sub: userId },
+    { sub: userId, role },
     config.jwtSecret,
     { algorithm: "HS256", expiresIn: ACCESS_TOKEN_EXPIRES_IN_SECONDS }
   );
 
 const login = async (req, res) => {
   try {
-    const credentials = getRequestData(req);
+    const credentials = req.body;
 
     if (
       !credentials ||
@@ -41,7 +35,7 @@ const login = async (req, res) => {
       });
     }
 
-    const token = createAccessToken(result.userId);
+    const token = createAccessToken(result.userId, result.role);
     const refreshToken = await userServices.CreateRefreshSession(result.userId);
 
     return res.status(200).json({
@@ -61,7 +55,7 @@ const login = async (req, res) => {
 
 const signup = async (req, res, next) => {
   try {
-    const resp = await userServices.Signup(getRequestData(req));
+    const resp = await userServices.Signup(req.body);
     const statusCode = resp.statusCode || (resp.success ? 201 : 500);
     return res.status(statusCode).send({
       success: resp.success,
@@ -74,7 +68,7 @@ const signup = async (req, res, next) => {
 
 const forgetPassword = async (req, res, next) => {
   try {
-    const resp = await userServices.ForgetPassword(getRequestData(req));
+    const resp = await userServices.ForgetPassword(req.body);
     return res.status(resp.statusCode || (resp.success ? 200 : 500)).send({
       success: resp.success,
       message: resp.message,
@@ -130,7 +124,7 @@ const refresh = async (req, res) => {
 
     return res.status(200).json({
       success: true,
-      token: createAccessToken(session.userId),
+      token: createAccessToken(session.userId, session.role),
       refreshToken: session.refreshToken,
       expiresIn: ACCESS_TOKEN_EXPIRES_IN_SECONDS,
     });

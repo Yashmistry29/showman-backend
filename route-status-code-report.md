@@ -2,7 +2,7 @@
 
 This report lists the active routes grouped by controller. Each table row represents one scenario for one route, with the corresponding request, HTTP status, and response body. Examples are representative; IDs, data, tokens, and database error messages vary at runtime.
 
-Protected routes require `Authorization: Bearer <access-token>`. For each protected route, the authentication-failure row applies when the header is missing, invalid, or expired. Public routes are sign-in, account creation, sign-out, token refresh, and password reset. API documentation endpoints are also public.
+Protected routes require `Authorization: Bearer <access-token>`. For each protected route, the authentication-failure row applies when the header is missing, invalid, or expired. Public routes are sign-in, sign-out, token refresh, and password reset. API documentation endpoints are also public.
 
 The HTTP status is sent in the response line. The JSON body does not include a `statusCode` property. Several controllers forward `err.message` for server errors, so those response examples use a placeholder.
 
@@ -24,24 +24,47 @@ The HTTP status is sent in the response line. The JSON body does not include a `
 
 Restore replaces collection contents; use this operation cautiously.
 
+### Backup/restore administrator authorization
+
+Both database routes require the current account's MongoDB `role` to be `admin`.
+These checks run before any backup queries or restore file/database operations.
+The successful and archive-validation scenarios above require an administrator token.
+
+| Route | Scenario | Request | HTTP | Response |
+|---|---|---|---:|---|
+| `POST /db/backup`, `POST /db/restore` | Account has `user`, missing, or unrecognized role | Valid Bearer token; role is checked in MongoDB, not the request. | 403 | `{"success":false,"message":"Administrator access is required"}` |
+| `POST /db/backup`, `POST /db/restore` | Token references a deleted account | Valid signed token referencing a nonexistent account. | 401 | `{"success":false,"message":"User account no longer exists"}` |
+| `POST /db/backup`, `POST /db/restore` | Token subject is not a valid account ID | Signed token with an invalid account ID. | 401 | `{"success":false,"message":"Invalid token"}` |
+| `POST /db/backup`, `POST /db/restore` | Role lookup failed | Valid Bearer token; database lookup fails. | 500 | `{"success":false,"message":"Unable to verify administrator access"}` |
+
 ## User controller (`/user`)
 
 ### `POST /user/sessions`
 
 | Scenario | Request | HTTP | Response |
 |---|---|---:|---|
-| Login successful | `{"username":"<username>","password":"<password>"}` | 200 | `{"success":true,"message":"Login Successful","token":"<access JWT>","refreshToken":"<refresh token>","expiresIn":900}` |
+| Login successful | `{"username":"<username>","password":"<password>"}` | 200 | `{"success":true,"message":"Login Successful","token":"<access JWT>","refreshToken":"<refresh token>","expiresIn":2700}` |
 | Username or password missing | Omit `username` or `password`. | 400 | `{"success":false,"message":"Username and password are required"}` |
+| Credentials only in query parameters | `POST /user/sessions?username=<username>&password=<password>` without body credentials. | 400 | `{"success":false,"message":"Username and password are required"}` |
 | Username or password empty | `{"username":"","password":""}` or either value empty. | 400 | `{"success":false,"message":"Username and password are required"}` |
 | Credentials rejected | Well-formed request with incorrect username or password. | 401 | `{"success":false,"message":"Invalid username or password"}` |
+| Login attempt limit exceeded | More than 10 attempts from the same IP within 15 minutes on the same server instance. | 429 | `{"success":false,"message":"Too many login attempts. Please try again later."}`; `Retry-After` header gives seconds to wait. |
 | Unexpected login/session error | Valid-shaped request; database or refresh-session operation fails. | 500 | `{"success":false,"message":"Unable to log in"}` |
 
 ### `POST /user/accounts`
 
+All account-creation and input-validation scenarios require a valid Bearer token
+for an account whose current MongoDB role is `admin`. New accounts are ordinary users.
+
 | Scenario | Request | HTTP | Response |
 |---|---|---:|---|
+| Missing or invalid token | Omit or invalidate `Authorization`. | 401 | `{"success":false,"message":"A valid Bearer token is required"}` |
+| Non-administrator | Valid token; database role is not `admin`. | 403 | `{"success":false,"message":"Administrator access is required"}` |
+| Account deleted | Valid token for a deleted account. | 401 | `{"success":false,"message":"User account no longer exists"}` |
+| Administrator role lookup fails | Valid token; database lookup fails. | 500 | `{"success":false,"message":"Unable to verify administrator access"}` |
 | Account created | `{"username":"<username>","email":"<email>","password":"<password>","confirmPassword":"<password>"}` | 201 | `{"success":true,"message":"Signup Successful"}` |
 | One or more required fields missing or empty | Omit or provide an empty username, email, password, or confirmPassword. | 400 | `{"success":false,"message":"Username, email, password, and confirmation are required"}` |
+| Account fields only in query parameters | Required fields supplied in the URL but not the body; valid Bearer token. | 400 | `{"success":false,"message":"Username, email, password, and confirmation are required"}` |
 | Password confirmation mismatch | `password` and `confirmPassword` differ. | 400 | `{"success":false,"message":"Passwords do not match"}` |
 | Username/email conflict | Submit username/email that violates a database unique constraint. | 409 | `{"success":false,"message":"Username or email already exists"}` |
 | Account validation failed | Submit account data rejected by Mongoose validation. | 400 | `{"success":false,"message":"<validation error>"}` |
@@ -61,7 +84,7 @@ Restore replaces collection contents; use this operation cautiously.
 
 | Scenario | Request | HTTP | Response |
 |---|---|---:|---|
-| Refresh token rotated | `{"refreshToken":"<valid unexpired refresh token>"}` | 200 | `{"success":true,"token":"<new access JWT>","refreshToken":"<rotated refresh token>","expiresIn":900}` |
+| Refresh token rotated | `{"refreshToken":"<valid unexpired refresh token>"}` | 200 | `{"success":true,"token":"<new access JWT>","refreshToken":"<rotated refresh token>","expiresIn":2700}` |
 | Refresh token missing | `{}` or no body. | 400 | `{"success":false,"message":"Refresh token is required"}` |
 | Refresh token invalid, expired, or revoked | `{"refreshToken":"<invalid or expired token>"}` | 401 | `{"success":false,"message":"Invalid or expired refresh token"}` |
 | Refresh-session operation failed | `{"refreshToken":"<token>"}` | 500 | `{"success":false,"message":"Unable to refresh session"}` |

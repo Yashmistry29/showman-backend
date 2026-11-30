@@ -5,6 +5,7 @@ const User = require('../models/userModel');
 const mongoose = require("mongoose");
 const fs = require('fs');
 const JSZip = require('jszip');
+const requireAdmin = require('../middleware/requireAdmin');
 
 const router = require("express").Router();
 const db = mongoose.connection;
@@ -39,7 +40,7 @@ router.get("/", async (req, res, next) => {
   });
 });
 
-router.post("/db/backup", async (req, res, next) => {
+router.post("/db/backup", requireAdmin, async (req, res, next) => {
   try {
     const Price_Collection = await Price.find({});
     const Customer_Collection = await Customer.find({});
@@ -62,7 +63,7 @@ router.post("/db/backup", async (req, res, next) => {
   }
 });
 
-router.post("/db/restore", async (req, res, next) => {
+router.post("/db/restore", requireAdmin, async (req, res, next) => {
   const archivePath = req.body && req.body.path;
   if (typeof archivePath !== "string" || !archivePath.trim()) {
     return res.status(400).send({ success: false, message: "A ZIP archive path is required" });

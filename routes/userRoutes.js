@@ -1,4 +1,17 @@
 const router = require("express").Router();
+const { rateLimit } = require("express-rate-limit");
+const requireAdmin = require("../middleware/requireAdmin");
+
+const loginRateLimit = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: "Too many login attempts. Please try again later.",
+  },
+});
 
 const {
   login,
@@ -11,12 +24,12 @@ const {
 // Legacy route: POST /user/login
 // router.post("/login", login);
 // Suggested new route: POST /user/sessions
-router.post("/sessions", login);
+router.post("/sessions", loginRateLimit, login);
 
 // Legacy route: POST /user/signup
 // router.post("/signup", signup);
 // Suggested new route: POST /user/accounts
-router.post("/accounts", signup);
+router.post("/accounts", requireAdmin, signup);
 
 // Legacy route: POST /user/signout
 // router.post("/signout", signout);

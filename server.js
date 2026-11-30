@@ -5,6 +5,9 @@ require("./database/database");
 
 const config = require("./config");
 const app = express();
+if (process.env.VERCEL === "1") {
+  app.set("trust proxy", 1);
+}
 const swaggerUi = require("swagger-ui-express");
 const openApiSpec = require("./swagger");
 const requestLogger = require("./middleware/requestLogger");
@@ -12,7 +15,7 @@ const authenticate = require("./middleware/authenticate");
 
 // CORS
 var cors = require("cors");
-app.use(cors());
+app.use(cors({ exposedHeaders: ["Retry-After"] }));
 
 //Routes:
 const homepage = require("./routes/index");
@@ -25,6 +28,8 @@ const EmpRoutes = require("./routes/employeeRoutes");
 const res = require("express/lib/response");
 
 const PORT = config.port || 5000;
+const HOST = process.env.HOST || "127.0.0.1";
+
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
@@ -46,6 +51,6 @@ app.use("/job", jobRoutes);
 app.use("/price", priceRoutes);
 app.use("/employee", EmpRoutes);
 
-app.listen(PORT, () => {
-  console.log("Server is running on port " + PORT);
+app.listen(PORT, HOST, () => {
+  console.log(`Server is running on http://${HOST}:${PORT}`);
 });

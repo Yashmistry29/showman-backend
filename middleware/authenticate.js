@@ -3,7 +3,6 @@ const config = require("../config");
 
 const publicRoutes = new Set([
   "POST /user/sessions",
-  "POST /user/accounts",
   "POST /user/password-resets",
   "POST /user/tokens/refresh",
   "DELETE /user/sessions",

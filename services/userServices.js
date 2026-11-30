@@ -12,6 +12,8 @@ const hashRefreshToken = (token) =>
 const isRefreshToken = (token) =>
   typeof token === 'string' && /^[a-f0-9]{128}$/i.test(token);
 
+const getAccountRole = (account) => account.role === 'admin' ? 'admin' : 'user';
+
 exports.Login = async (body) => {
   if (
     !body ||
@@ -29,7 +31,12 @@ exports.Login = async (body) => {
     return { success: false, statusCode: 401, message: "Invalid username or password" };
   }
 
-  return { success: true, message: 'Login Successful', userId: account._id.toString() };
+  return {
+    success: true,
+    message: 'Login Successful',
+    userId: account._id.toString(),
+    role: getAccountRole(account),
+  };
 };
 
 exports.Signup = async (body) => {
@@ -101,12 +108,23 @@ exports.RotateRefreshToken = async (token) => {
   }
 
   const now = new Date();
+  const filter = {
+    tokenHash: hashRefreshToken(token),
+    expiresAt: { $gt: now },
+  };
+  const session = await refreshSession.findOne(filter);
+  if (!session) {
+    return null;
+  }
+
+  const account = await user.findById(session.userId).select('role');
+  if (!account) {
+    return null;
+  }
+
   const nextToken = crypto.randomBytes(64).toString('hex');
-  const session = await refreshSession.findOneAndUpdate(
-    {
-      tokenHash: hashRefreshToken(token),
-      expiresAt: { $gt: now },
-    },
+  const rotatedSession = await refreshSession.findOneAndUpdate(
+    filter,
     {
       $set: {
         tokenHash: hashRefreshToken(nextToken),
@@ -116,12 +134,13 @@ exports.RotateRefreshToken = async (token) => {
     { new: true }
   );
 
-  if (!session) {
+  if (!rotatedSession) {
     return null;
   }
 
   return {
-    userId: session.userId.toString(),
+    userId: rotatedSession.userId.toString(),
+    role: getAccountRole(account),
     refreshToken: nextToken,
   };
 };
